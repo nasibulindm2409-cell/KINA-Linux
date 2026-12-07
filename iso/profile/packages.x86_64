@@ -178,3 +178,13 @@ vulkan-tools
 flatpak
 zram-generator
 dkms
+linux-headers
+mesa
+vulkan-intel
+vulkan-radeon
+intel-media-driver
+nvidia-open
+nvidia-utils
+nvidia-settings
+nvidia-prime
+msi-ec-dkms-git

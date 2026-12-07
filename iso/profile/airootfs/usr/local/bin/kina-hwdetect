@@ -57,10 +57,16 @@ log "virt=$virt vendor=$vendor cpu=$cpu"
 log "packages: ${pkgs[*]}"
 [ "$DRY" -eq 1 ] && exit 0
 
-pacman -S --needed --noconfirm "${pkgs[@]}" || { log "install failed"; exit 1; }
+missing=()
+for p in "${pkgs[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing+=("$p"); done
+if [ "${#missing[@]}" -gt 0 ]; then
+  log "installing missing: ${missing[*]}"
+  pacman -S --needed --noconfirm "${missing[@]}" || log "some drivers failed to install, continuing"
+fi
 
 if [ "$has_nv" -eq 1 ] && ! grep -q 'nvidia-drm.modeset=1' /etc/default/grub; then
   sed -i 's/^\(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\)"/\1 nvidia-drm.modeset=1"/' /etc/default/grub
   grub-mkconfig -o /boot/grub/grub.cfg
 fi
-mkinitcpio -P
+mkinitcpio -P || log "mkinitcpio failed"
+exit 0
