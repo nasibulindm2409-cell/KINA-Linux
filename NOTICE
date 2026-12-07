@@ -1,0 +1,5 @@
+KINA Linux includes or is based on third-party work:
+- Aw1ks dotfiles: https://github.com/Aw1ks/dotfiles (used with the author's permission)
+- end-4 dots-hyprland: https://github.com/end-4/dots-hyprland (GPL-3.0)
+- archiso (GPL-3.0-or-later), Calamares (GPL-3.0-or-later), Arch Linux packages
+See docs/THIRD-PARTY-LICENSES.md for the package list.
