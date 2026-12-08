@@ -1,0 +1,6 @@
+# KINA live session (removed on installed system)
+set $mod Mod4
+font pango:monospace 10
+bindsym $mod+Return exec ghostty
+bindsym $mod+Shift+q kill
+exec --no-startup-id sudo -E calamares

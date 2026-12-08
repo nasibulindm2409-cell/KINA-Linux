@@ -1,0 +1,11 @@
+[Unit]
+Description=Create KINA live user
+Before=sddm.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kina-live-user
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
