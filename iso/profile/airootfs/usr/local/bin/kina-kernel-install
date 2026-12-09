@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# kina-kernel-install: archiso keeps /boot empty, so copy the kernel from /usr/lib/modules into /boot
+set -eu
+n=0
+for d in /usr/lib/modules/*/; do
+  [ -f "${d}vmlinuz" ] || continue
+  b=linux; [ -f "${d}pkgbase" ] && b=$(cat "${d}pkgbase")
+  install -Dm644 "${d}vmlinuz" "/boot/vmlinuz-$b"
+  echo "installed /boot/vmlinuz-$b"
+  n=$((n+1))
+done
+[ "$n" -gt 0 ] || { echo "no kernel found in /usr/lib/modules"; exit 1; }
