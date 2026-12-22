@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# bluetooth-colors-gen — генерирует ~/.config/rofi/bluetooth-colors.rasi
+# из активной темы ~/.config/themes/<name>_theme (тот же источник, что у waybar).
+# Использование: bluetooth-colors-gen [имя_темы]
+set -euo pipefail
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+THEME_DIR="$CONFIG/themes"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/current_theme"
+TPL="$CONFIG/rofi/bluetooth-colors.rasi.in"
+OUT="$CONFIG/rofi/bluetooth-colors.rasi"
+
+name="${1:-}"
+[[ -n $name ]] || name=$(cat "$CACHE" 2>/dev/null || true)
+[[ -n $name && -r "$THEME_DIR/$name" ]] || name="gray_theme"
+
+if [[ ! -r "$THEME_DIR/$name" ]]; then
+    echo "bluetooth-colors-gen: тема не найдена: $THEME_DIR/$name" >&2
+    exit 1
+fi
+if [[ ! -r "$TPL" ]]; then
+    echo "bluetooth-colors-gen: шаблон не найден: $TPL" >&2
+    exit 1
+fi
+
+# shellcheck disable=SC1090
+source <(sed 's/\r$//' "$THEME_DIR/$name")
+
+DARK_COLOR=${DARK_COLOR:-14141a}
+LIGHT_COLOR=${LIGHT_COLOR:-ebe7f5}
+MID_COLOR=${MID_COLOR:-9b95ad}
+VIDRANT_COLOR=${VIDRANT_COLOR:-b48cff}
+
+BG="#${DARK_COLOR}E6"
+SURFACE="#${LIGHT_COLOR}0F"
+BORDER="#${LIGHT_COLOR}22"
+FG="#${LIGHT_COLOR}"
+DIM="#${LIGHT_COLOR}99"
+ACCENT="#${VIDRANT_COLOR}"
+ACCENT_SOFT="#${VIDRANT_COLOR}33"
+
+mkdir -p "$(dirname "$OUT")"
+tmp=$(mktemp "${OUT}.tmp.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+sed -e "s|{{THEME}}|$name|g" \
+    -e "s|{{BG}}|$BG|g" \
+    -e "s|{{SURFACE}}|$SURFACE|g" \
+    -e "s|{{BORDER}}|$BORDER|g" \
+    -e "s|{{FG}}|$FG|g" \
+    -e "s|{{DIM}}|$DIM|g" \
+    -e "s|{{ACCENT_SOFT}}|$ACCENT_SOFT|g" \
+    -e "s|{{ACCENT}}|$ACCENT|g" \
+    "$TPL" > "$tmp"
+
+mv "$tmp" "$OUT"

@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# bluetooth-menu — красивое Bluetooth-меню на rofi (Wayland/Hyprland)
+# Зависимости: rofi (rofi-wayland или rofi>=2.0), bluez-utils, libnotify (опц.), Nerd Font v3
+
+THEME="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/bluetooth.rasi"
+SCAN_SECONDS=8
+COLORS="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/bluetooth-colors.rasi"
+ACCENT=$(sed -n 's/^[[:space:]]*accent:[[:space:]]*\(#[0-9a-fA-F]\{6\}\).*/\1/p' "$COLORS" 2>/dev/null | head -n1)
+ACCENT=${ACCENT:-#b48cff}
+
+# --- иконки (Nerd Font v3, Material Design) ---
+I_ON=$'\U000f00af'; I_OFF=$'\U000f00b2'; I_CONN=$'\U000f00b1'
+I_SCAN=$'\U000f0450'; I_TERM=$'\U000f018d'; I_DEFAULT=$'\U000f00b0'
+declare -A DEV_ICON=(
+  [audio-headphones]=$'\U000f02cb' [audio-headset]=$'\U000f02cb'
+  [audio-card]=$'\U000f04c3' [input-keyboard]=$'\U000f030c'
+  [input-mouse]=$'\U000f037d' [input-gaming]=$'\U000f0297'
+  [phone]=$'\U000f011c'
+)
+
+notify() { command -v notify-send >/dev/null && notify-send -a Bluetooth -i bluetooth "$1" "${2:-}"; }
+esc()    { local s=${1//&/&amp;}; s=${s//</&lt;}; echo "${s//>/&gt;}"; }
+powered(){ bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; }
+
+pick_terminal() {
+  for t in "${TERMINAL:-}" kitty foot alacritty wezterm konsole; do
+    [[ -n $t ]] && command -v "$t" >/dev/null && { echo "$t"; return; }
+  done
+}
+
+load_devices() {
+  MACS=(); NAMES=(); CONN=(); PAIRED=(); ICONS=()
+  local _ mac name info
+  while read -r _ mac name; do
+    [[ -z $mac ]] && continue
+    # пропускаем безымянные устройства (имя = MAC)
+    [[ $name =~ ^([0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$ ]] && continue
+    info=$(bluetoothctl info "$mac" 2>/dev/null)
+    MACS+=("$mac"); NAMES+=("$name")
+    grep -q 'Connected: yes' <<<"$info" && CONN+=(1) || CONN+=(0)
+    grep -q 'Paired: yes'    <<<"$info" && PAIRED+=(1) || PAIRED+=(0)
+    ICONS+=("$(sed -n 's/^[[:space:]]*Icon: //p' <<<"$info")")
+  done < <(bluetoothctl devices 2>/dev/null)
+}
+
+device_action() {
+  local mac=$1 name=$2 conn=$3 paired=$4
+  if [[ $conn == 1 ]]; then
+    bluetoothctl disconnect "$mac" >/dev/null 2>&1 && notify "Отключено" "$name"
+  elif [[ $paired == 1 ]]; then
+    notify "Подключаюсь…" "$name"
+    if timeout 20 bluetoothctl connect "$mac" >/dev/null 2>&1; then notify "Подключено" "$name"
+    else notify "Не удалось подключиться" "$name"; fi
+  else
+    notify "Сопряжение…" "$name"
+    if timeout 30 bluetoothctl pair "$mac" >/dev/null 2>&1; then
+      bluetoothctl trust "$mac" >/dev/null 2>&1
+      timeout 20 bluetoothctl connect "$mac" >/dev/null 2>&1 && notify "Подключено" "$name"
+    else notify "Не удалось выполнить сопряжение" "$name"; fi
+  fi
+}
+
+menu_loop() {
+  while true; do
+    local rows=() acts=() header alias nconn=0 i pass
+
+    if powered; then
+      alias=$(bluetoothctl show | sed -n 's/^[[:space:]]*Alias: //p')
+      load_devices
+      for c in "${CONN[@]}"; do [[ $c == 1 ]] && ((nconn++)); done
+      header="<span size='large' weight='bold'>$I_ON  Bluetooth</span>   <span alpha='60%'>включён · $(esc "$alias")</span>"
+      (( nconn )) && header+=$'\n'"<span alpha='60%' size='small'>Подключено устройств: $nconn</span>"
+
+      rows+=("$I_OFF   Выключить Bluetooth");               acts+=("toggle")
+      rows+=("$I_SCAN   Сканировать устройства <span alpha='50%'>(${SCAN_SECONDS} с)</span>"); acts+=("scan")
+
+      # порядок: подключённые → сопряжённые → найденные
+      for pass in conn paired new; do
+        for i in "${!MACS[@]}"; do
+          case $pass in
+            conn)   [[ ${CONN[i]} == 1 ]] || continue ;;
+            paired) [[ ${CONN[i]} == 0 && ${PAIRED[i]} == 1 ]] || continue ;;
+            new)    [[ ${PAIRED[i]} == 0 ]] || continue ;;
+          esac
+          local ic=${DEV_ICON[${ICONS[i]}]:-$I_DEFAULT} tag
+          case $pass in
+            conn)   tag="<span foreground='$ACCENT'>● подключено</span>" ;;
+            paired) tag="<span alpha='50%'>○ сопряжено</span>" ;;
+            new)    tag="<span alpha='50%'>+ новое</span>" ;;
+          esac
+          rows+=("$ic   $(esc "${NAMES[i]}")   $tag"); acts+=("dev:$i")
+        done
+      done
+    else
+      header="<span size='large' weight='bold'>$I_OFF  Bluetooth</span>   <span alpha='60%'>выключен</span>"
+      rows+=("$I_ON   Включить Bluetooth"); acts+=("toggle")
+    fi
+
+    rows+=("$I_TERM   Открыть bluetoothctl в терминале"); acts+=("term")
+
+    local choice
+    choice=$(printf '%s\n' "${rows[@]}" | rofi -dmenu -i -markup-rows -format i \
+             -p "" -theme "$THEME" -mesg "$header" -no-custom) || return
+    [[ -z $choice ]] && return
+
+    case ${acts[choice]} in
+      toggle)
+        if powered; then bluetoothctl power off >/dev/null
+        else rfkill unblock bluetooth 2>/dev/null; bluetoothctl power on >/dev/null; fi ;;
+      scan)
+        notify "Сканирование…" "${SCAN_SECONDS} секунд"
+        bluetoothctl --timeout "$SCAN_SECONDS" scan on >/dev/null 2>&1 ;;
+      term)
+        t=$(pick_terminal); [[ -n $t ]] && setsid "$t" -e bluetoothctl >/dev/null 2>&1 &
+        return ;;
+      dev:*)
+        i=${acts[choice]#dev:}
+        device_action "${MACS[i]}" "${NAMES[i]}" "${CONN[i]}" "${PAIRED[i]}" ;;
+    esac
+  done
+}
+
+menu_loop

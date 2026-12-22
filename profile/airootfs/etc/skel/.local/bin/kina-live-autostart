@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+[ -d /run/archiso ] || exit 0
+exec sudo -E calamares

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+
+  // Fastfetch for Gray theme (gray_theme)
+  // Palette: ~/.config/themes/gray_theme
+  // Logo:    ~/.config/fastfetch/themes/logos/black.png
+
+  "logo": {
+    "source": "~/.config/fastfetch/themes/logos/black.png",
+    "type": "kitty",
+    "height": 18,
+    "preserveAspectRatio": true,
+    "padding": {
+      "top": 1,
+      "left": 2,
+      "right": 2
+    }
+  },
+  "display": {
+    "separator": " ",
+    "color": {
+      "keys": "#e0e0e0",
+      "title": "#e0e0e0",
+      "output": "#ccd0cf",
+      "separator": "#4c535e"
+    }
+  },
+  "modules": [
+    // --- Hardware Section ---
+    {
+      "type": "custom",
+      "format": ""
+    },
+    {
+      "type": "custom",
+      "format": ""
+    },
+    {
+      "type": "custom",
+      "format": "{##e0e0e0}┌──────────────── Hardware ────────────────┐{#}"
+    },
+    {
+      "type": "cpu",
+      "key": " ├─  "
+    },
+    {
+      "type": "gpu",
+      "key": " ├─ 󰍛 "
+    },
+    {
+      "type": "memory",
+      "key": " ├─ 󰘚 "
+    },
+    {
+      "type": "custom",
+      "format": "{##e0e0e0}└──────────────────────────────────────────┘{#}"
+    },
+
+    // --- Software Section ---
+    {
+      "type": "custom",
+      "format": "{##e0e0e0}┌──────────────── Software ─────────────────┐{#}"
+    },
+    {
+      "type": "os",
+      "key": " ├─ 󰌽 "
+    },
+    {
+      "type": "kernel",
+      "key": " ├─  "
+    },
+    {
+      "type": "wm",
+      "key": " ├─ 󰨇 "
+    },
+    {
+      "type": "theme",
+      "key": " ├─ 󰉼 "
+    },
+    {
+      "type": "icons",
+      "key": " └─ 󰀻 "
+    },
+    {
+      "type": "font",
+      "key": " ├─ 󰛖 "
+    },
+    {
+      "type": "terminal",
+      "key": " ├─ 󰞷 "
+    },
+    {
+      "type": "shell",
+      "key": " └─ 󰞷 "
+    },
+    {
+      "type": "custom",
+      "format": "{##e0e0e0}└───────────────────────────────────────────┘{#}"
+    }
+  ]
+}

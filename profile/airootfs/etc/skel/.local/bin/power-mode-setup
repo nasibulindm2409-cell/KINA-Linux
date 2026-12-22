@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# power-mode-setup — one-time setup for the power-mode toggle.
+#
+# Installs a root-owned copy of the helper and a sudoers rule, so the panel
+# button can switch power modes without a password prompt. Run it once (and
+# again after editing ~/.local/bin/power-mode):
+#
+#     sudo ~/.local/bin/power-mode-setup
+#
+# Without this setup the toggle can still work through pkexec (a polkit
+# password dialog), as long as a polkit agent is running.
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run this as root: sudo $0" >&2
+    exit 1
+fi
+
+TARGET_USER="${SUDO_USER:-dmitriy}"
+TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+SCRIPT="$TARGET_HOME/.local/bin/power-mode"
+HELPER_DIR="/usr/local/lib/power-mode"
+HELPER="$HELPER_DIR/power-mode"
+SUDOERS_FILE="/etc/sudoers.d/90-power-mode"
+
+if [ ! -x "$SCRIPT" ]; then
+    echo "Not found or not executable: $SCRIPT" >&2
+    exit 1
+fi
+
+install -d -m 0755 -o root -g root "$HELPER_DIR"
+install -m 0755 -o root -g root "$SCRIPT" "$HELPER"
+
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+
+cat > "$TMP" <<EOF
+# Allow the user to switch the three power modes from the quickshell panel.
+$TARGET_USER ALL=(root) NOPASSWD: $HELPER
+EOF
+
+visudo -cf "$TMP" >/dev/null
+install -m 0440 -o root -g root "$TMP" "$SUDOERS_FILE"
+
+echo "Installed $HELPER"
+echo "Installed $SUDOERS_FILE"
+echo "Test it as $TARGET_USER with:"
+echo "  sudo -n $HELPER get"
+echo "  $SCRIPT cycle"

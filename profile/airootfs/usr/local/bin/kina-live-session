@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# KINA live: табличка -> бинд Super+C (только в live) -> обычная сессия с меню конфигов
+[ -d /run/archiso ] || exec session-run
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+
+# Super+C = установщик. Правим только live-копию конфигов в домашней папке live-пользователя;
+# конфиги в образе (skel) и установленная система остаются как есть.
+if [ ! -f "$HOME/.cache/kina-live-superc" ]; then
+
+  mkdir -p "$HOME/.cache"
+  for f in "$HOME"/.config-sets/*/hypr/hyprland/keybinds.lua; do
+    [ -f "$f" ] && sed -i --follow-symlinks -E '/^[[:space:]]*hl\.bind\("SUPER \+ C",/c\hl.bind("SUPER + C", hl.dsp.exec_cmd("/usr/local/bin/kina-install"), { description = "KINA: install system" })' "$f"
+  done
+  f="$HOME/.config/i3/config"
+  [ -f "$f" ] && sed -i --follow-symlinks -E 's|^bindsym \$mod\+c .*|bindsym $mod+c exec --no-startup-id /usr/local/bin/kina-install|' "$f"
+  touch "$HOME/.cache/kina-live-superc"
+fi
+
+kina-live-banner
+setsid -f kina-live-watch >/dev/null 2>&1
+session-run
+pkill -f kina-live-watch 2>/dev/null
+exit 0

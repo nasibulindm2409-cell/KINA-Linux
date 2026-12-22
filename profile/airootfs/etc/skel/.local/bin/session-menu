@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+SETS="$HOME/.config-sets"
+state="$HOME/.cache/next-session"
+theme="$HOME/.config/rofi/main_without_icons.rasi"
+
+# Nerd Font icons (raw UTF-8 bytes, work in any locale)
+i_end4=$'\xef\x84\x88'      # desktop
+i_aw1ks=$'\xef\x87\xbc'     # paint brush
+i_i3=$'\xef\x8b\x92'        # window
+i_yes=$'\xef\x80\x8c'       # check
+i_no=$'\xef\x80\x8d'        # cross
+
+# empty prompt (like the power menu), message line shows the title
+ask() {
+  if [ -f "$theme" ]; then
+    rofi -no-config -dmenu -i -p "" -mesg "$1" -theme "$theme"
+  else
+    rofi -no-config -dmenu -i -p "" -mesg "$1"
+  fi
+}
+
+if [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ]; then
+  here=hypr
+  cur=$(cat "$SETS/current" 2>/dev/null)
+else
+  here=i3
+  cur=i3
+fi
+
+line() {
+  # $1 = id, $2 = icon, $3 = name
+  if [ "$1" = "$cur" ]; then
+    printf '%s  %s  (current)\n' "$2" "$3"
+  else
+    printf '%s  %s\n' "$2" "$3"
+  fi
+}
+
+items="$(line endfour "$i_end4" "end-4")
+$(line aw1ks "$i_aw1ks" "aw1ks")
+$(line i3 "$i_i3" "i3")"
+
+choice=$(printf '%s\n' "$items" | ask "Switch session")
+[ -z "$choice" ] && exit 0
+
+case "$choice" in
+  *end-4*) target=endfour ;;
+  *aw1ks*) target=aw1ks ;;
+  *i3*) target=i3 ;;
+  *) exit 0 ;;
+esac
+
+[ "$target" = "$cur" ] && exit 0
+
+# inside Hyprland, between config sets: no logout needed
+if [ "$here" = hypr ] && [ "$target" != i3 ]; then
+  exec "$HOME/.local/bin/hypr-switch" "$target"
+fi
+
+if [ -z "$SESSION_RUN" ]; then
+  notify-send "Session switch" "This session was not started via session-run. Log in again on tty1 once."
+  exit 0
+fi
+
+ok=$(printf '%s\n%s\n' "$i_no  Cancel" "$i_yes  Yes, close everything" | ask "All open windows and apps will be closed")
+case "$ok" in
+  *"Yes, close everything"*) ;;
+  *) exit 0 ;;
+esac
+
+if [ "$target" = i3 ]; then
+  echo i3 > "$state"
+else
+  echo "hypr:$target" > "$state"
+fi
+
+if [ "$here" = hypr ]; then
+  hyprctl dispatch exit >/dev/null 2>&1
+  sleep 3
+  pgrep -x Hyprland >/dev/null && pkill -x Hyprland
+else
+  i3-msg exit
+fi

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# sleep-toggle: toggle | set awake|normal | suspend | idle lock|dpms-off | status
+# Единственный источник правды: файл состояния (awake|normal). SUPER+X, панель quickshell и hypridle работают только через него.
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/sleep-mode"
+mkdir -p "$(dirname "$STATE")"
+mode() { cat "$STATE" 2>/dev/null || echo normal; }
+apply() {
+  echo "$1" > "$STATE"
+  if [ "$1" = awake ]; then
+    notify-send -a sleep-toggle -t 3000 "Сон: выключен" "Не засыпает, экран не гаснет и не блокируется, даже при закрытой крышке"
+  else
+    notify-send -a sleep-toggle -t 3000 "Сон: обычный" "Блокировка через 5 минут, сон через 7 минут простоя и при закрытии крышки"
+  fi
+}
+case "$1" in
+  toggle) if [ "$(mode)" = awake ]; then apply normal; else apply awake; fi ;;
+  set) case "$2" in awake|normal) [ "$(mode)" = "$2" ] || apply "$2" ;; *) echo "usage: sleep-toggle set awake|normal"; exit 1 ;; esac ;;
+  suspend) [ "$(mode)" = awake ] && exit 0; systemctl suspend || loginctl suspend ;;
+  idle) [ "$(mode)" = awake ] && exit 0; case "$2" in lock) loginctl lock-session ;; dpms-off) hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })' ;; esac ;;
+  status) mode ;;
+  *) echo "usage: sleep-toggle toggle|set awake|normal|suspend|idle lock|dpms-off|status"; exit 1 ;;
+esac

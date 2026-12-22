@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# power-mode — laptop power modes for the ii quickshell sidebar.
+#
+# Modes:
+#   performance  CPU: performance governor / EPP performance / full turbo
+#                GPU: max power limit, persistence on, clocks unlocked
+#                EC:  turbo shift mode, automatic fans
+#   silent       CPU: powersave / EPP power / capped frequency, turbo off
+#                GPU: low power limit, clocks capped, persistence off
+#                EC:  eco shift mode, quiet (silent) fans
+#   ai           CPU: powersave / EPP balance_performance (leaves headroom for GPU)
+#                GPU: max power limit, persistence on, clocks unlocked
+#                EC:  turbo shift mode, automatic fans
+#   balanced     restore the system defaults (not part of the click cycle)
+#
+# Usage:
+#   power-mode get                 print current mode
+#   power-mode cycle               performance -> silent -> ai -> performance
+#   power-mode apply <mode>        apply one mode (needs root, auto-elevates)
+#
+# The current mode is stored in /run (tmpfs), so a reboot correctly returns
+# the shell to "balanced".
+set -uo pipefail
+
+SELF="$(readlink -f "$0")"
+ROOT_HELPER="${POWER_MODE_ROOT_HELPER:-/usr/local/lib/power-mode/power-mode}"
+STATE_FILE="${POWER_MODE_STATE:-/run/power-mode}"
+ACTION="${1:-get}"
+MODE="${2:-}"
+
+log() { printf 'power-mode: %s\n' "$*" >&2; }
+
+read_mode() {
+    local mode
+    mode="$(cat "$STATE_FILE" 2>/dev/null || true)"
+    case "$mode" in
+        performance|silent|ai|balanced) printf '%s\n' "$mode" ;;
+        *) printf 'balanced\n' ;;
+    esac
+}
+
+write_mode() {
+    printf '%s\n' "$1" > "$STATE_FILE" 2>/dev/null || log "cannot write $STATE_FILE"
+}
+
+write_file() { # path value
+    local path="$1" value="$2"
+    [ -e "$path" ] || return 0
+    printf '%s\n' "$value" > "$path" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- CPU --------
+set_cpu() { # governor epp max_freq(optional) no_turbo
+    local governor="$1" epp="$2" cap="${3:-}" no_turbo="$4"
+    local policy min_freq max_freq
+
+    for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$policy" ] || continue
+
+        min_freq="$(cat "$policy/cpuinfo_min_freq" 2>/dev/null || echo 400000)"
+        max_freq="$(cat "$policy/cpuinfo_max_freq" 2>/dev/null || echo 0)"
+
+        # Lower the floor first, then raise/lower the ceiling. Doing it in this
+        # order avoids "max < min" failures when switching between modes.
+        write_file "$policy/scaling_min_freq" "$min_freq"
+        write_file "$policy/scaling_governor" "$governor"
+
+        if [ -n "$cap" ] && [ "$cap" -gt 0 ] 2>/dev/null && [ "$cap" -lt "$max_freq" ] 2>/dev/null; then
+            max_freq="$cap"
+        fi
+        write_file "$policy/scaling_max_freq" "$max_freq"
+
+        if [ -n "$epp" ]; then
+            write_file "$policy/energy_performance_preference" "$epp"
+        fi
+    done
+
+    if [ -e /sys/devices/system/cpu/intel_pstate/no_turbo ]; then
+        write_file /sys/devices/system/cpu/intel_pstate/no_turbo "$no_turbo"
+    fi
+}
+
+# ------------------------------------------------------------ Intel iGPU -----
+set_intel_gpu() { # mode: full|quiet
+    local file rp0 rpn target
+    for file in /sys/class/drm/card*/gt_max_freq_mhz; do
+        [ -e "$file" ] || continue
+        rp0="$(cat "${file%gt_max_freq_mhz}gt_RP0_freq_mhz" 2>/dev/null || echo 1200)"
+        rpn="$(cat "${file%gt_max_freq_mhz}gt_RPn_freq_mhz" 2>/dev/null || echo 100)"
+        if [ "$1" = quiet ]; then
+            target=$(( rp0 / 2 ))
+            [ "$target" -lt "$rpn" ] && target="$rpn"
+        else
+            target="$rp0"
+        fi
+        write_file "${file%gt_max_freq_mhz}gt_min_freq_mhz" "$rpn"
+        write_file "$file" "$target"
+        write_file "${file%gt_max_freq_mhz}gt_boost_freq_mhz" "$target"
+    done
+}
+
+# ------------------------------------------------------------ MSI EC --------
+# This laptop (MSI Katana 17 B12UCX) exposes its EC profiles through msi-ec:
+#   shift_mode: turbo | comfort | eco
+#   fan_mode:   auto | silent | advanced
+# Official docs: silent = lower fan speed with less noise. It is safe together
+# with the eco shift profile (low CPU/GPU power), but never with turbo.
+set_msi_ec() { # shift_mode fan_mode cooler_boost
+    local base=/sys/devices/platform/msi-ec
+    local shift="$1" fan="$2" boost="$3"
+
+    [ -d "$base" ] || return 0
+
+    if [ -n "$shift" ] && grep -qx "$shift" "$base/available_shift_modes" 2>/dev/null; then
+        write_file "$base/shift_mode" "$shift"
+    fi
+    if [ -n "$fan" ] && grep -qx "$fan" "$base/available_fan_modes" 2>/dev/null; then
+        write_file "$base/fan_mode" "$fan"
+    fi
+    [ -n "$boost" ] && write_file "$base/cooler_boost" "$boost"
+}
+
+# ---------------------------------------------------------------- NVIDIA -----
+gpu_default_pl() {
+    nvidia-smi --query-gpu=power.default_limit --format=csv,noheader,nounits 2>/dev/null \
+        | head -n1 | tr -d ' ' | cut -d. -f1
+}
+
+gpu_max_pl() {
+    nvidia-smi --query-gpu=power.max_limit --format=csv,noheader,nounits 2>/dev/null \
+        | head -n1 | tr -d ' ' | cut -d. -f1
+}
+
+gpu_min_pl() {
+    nvidia-smi --query-gpu=power.min_limit --format=csv,noheader,nounits 2>/dev/null \
+        | head -n1 | tr -d ' ' | cut -d. -f1
+}
+
+set_nvidia() { # power_limit|default clocks(reset|min,max) persistence(0|1) pci_pm(auto|on)
+    local pl="$1" clocks="$2" persist="$3" pci_pm="$4"
+    local default_pl max_pl min_pl pci
+
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        default_pl="$(gpu_default_pl)"
+        max_pl="$(gpu_max_pl)"
+        min_pl="$(gpu_min_pl)"
+
+        [ "$pl" = default ] && pl="$default_pl"
+        if [ -n "$pl" ] && [ -n "$min_pl" ] && [ -n "$max_pl" ]; then
+            [ "$pl" -lt "$min_pl" ] 2>/dev/null && pl="$min_pl"
+            [ "$pl" -gt "$max_pl" ] 2>/dev/null && pl="$max_pl"
+        fi
+
+        nvidia-smi -pm "$persist" >/dev/null 2>&1 || true
+
+        if [ "$clocks" = reset ]; then
+            nvidia-smi -rgc >/dev/null 2>&1 || true
+        elif [ -n "$clocks" ] && [ "$clocks" != "-" ]; then
+            nvidia-smi -lgc "$clocks" >/dev/null 2>&1 || true
+        fi
+
+        [ -n "$pl" ] && nvidia-smi -pl "$pl" >/dev/null 2>&1 || true
+    fi
+
+    # Let the dGPU runtime-suspend in the quiet modes, keep it hot in the
+    # performance/AI modes.
+    for pci in /sys/bus/pci/devices/*; do
+        [ -r "$pci/vendor" ] || continue
+        [ "$(cat "$pci/vendor" 2>/dev/null)" = 0x10de ] || continue
+        [ -e "$pci/power/control" ] && write_file "$pci/power/control" "$pci_pm"
+    done
+}
+
+# -------------------------------------------------------- platform profile ---
+set_platform_profile() { # performance|quiet|balanced
+    local file=/sys/firmware/acpi/platform_profile
+    local choices=/sys/firmware/acpi/platform_profile_choices
+
+    [ -e "$file" ] || return 0
+    case "$1" in
+        quiet)
+            if grep -qw quiet "$choices" 2>/dev/null; then
+                write_file "$file" quiet
+            elif grep -qw low-power "$choices" 2>/dev/null; then
+                write_file "$file" low-power
+            fi
+            ;;
+        *) write_file "$file" "$1" ;;
+    esac
+}
+
+# ------------------------------------------------------------------ apply ----
+apply_mode() {
+    local mode="$1"
+    case "$mode" in
+        performance)
+            set_cpu performance performance "" 0
+            set_intel_gpu full
+            set_msi_ec turbo auto off
+            set_nvidia "$(gpu_max_pl)" reset 1 on
+            set_platform_profile performance
+            ;;
+        silent)
+            # 2.4 GHz ceiling is a good compromise: still usable, but the
+            # 12th-gen i5 stays far away from its loud boost states.
+            set_cpu powersave power 2400000 1
+            set_intel_gpu quiet
+            set_msi_ec eco silent off
+            set_nvidia 20 "210,900" 0 auto
+            set_platform_profile quiet
+            ;;
+        ai)
+            # Local inference is GPU-bound. Keep the CPU responsive but not
+            # pinned at max, so the GPU gets the power/thermal budget.
+            set_cpu powersave balance_performance "" 0
+            set_intel_gpu full
+            set_msi_ec turbo auto off
+            set_nvidia "$(gpu_max_pl)" reset 1 on
+            set_platform_profile performance
+            ;;
+        balanced)
+            set_cpu powersave balance_performance "" 0
+            set_intel_gpu full
+            set_msi_ec comfort auto off
+            set_nvidia default reset 0 auto
+            set_platform_profile balanced
+            ;;
+        *)
+            log "unknown mode: $mode (expected performance|silent|ai|balanced)"
+            return 1
+            ;;
+    esac
+
+    write_mode "$mode"
+    log "applied mode: $mode"
+}
+
+# ----------------------------------------------------------- validate args ---
+case "$ACTION" in
+    get|status|cycle|restore) ;;
+    apply)
+        [ -n "$MODE" ] || { log "apply needs a mode (performance|silent|ai|balanced)"; exit 1; }
+        ;;
+    *)
+        echo "usage: power-mode get|status|cycle|apply <performance|silent|ai|balanced>|restore" >&2
+        exit 1
+        ;;
+esac
+
+# -------------------------------------------------------------- elevation ----
+# Show the small bottom-center pill. This runs in the user session only: the
+# root helper must not try to talk to the quickshell IPC socket.
+notify_osd() {
+    local mode="$1"
+    command -v qs >/dev/null 2>&1 || return 0
+    timeout 2 qs -c "${QS_CONFIG:-ii}" ipc call -- powerModeOsd show "$mode" >/dev/null 2>&1 || true
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+    case "$ACTION" in
+        get|status)
+            read_mode
+            exit 0
+            ;;
+        *)
+            # Preferred: root-owned copy + NOPASSWD rule, installed by
+            # power-mode-setup. `sudo -n` never prompts, so it is safe to try.
+            if [ -x "$ROOT_HELPER" ] && sudo -n "$ROOT_HELPER" "$ACTION" ${MODE:+"$MODE"} >/dev/null 2>&1; then
+                notify_osd "$(read_mode)"
+                exit 0
+            fi
+            # Compatibility with a rule that points directly at this script.
+            if sudo -n "$SELF" "$ACTION" ${MODE:+"$MODE"} >/dev/null 2>&1; then
+                notify_osd "$(read_mode)"
+                exit 0
+            fi
+            # Fallback: polkit GUI prompt (needs a running polkit agent).
+            if command -v pkexec >/dev/null 2>&1; then
+                if [ -x "$ROOT_HELPER" ]; then
+                    timeout 45 pkexec "$ROOT_HELPER" "$ACTION" ${MODE:+"$MODE"}
+                else
+                    timeout 45 pkexec "$SELF" "$ACTION" ${MODE:+"$MODE"}
+                fi
+                status=$?
+                if [ "$status" -eq 0 ]; then
+                    notify_osd "$(read_mode)"
+                fi
+                exit "$status"
+            fi
+            log "root privileges are required; run: sudo $HOME/.local/bin/power-mode-setup"
+            exit 1
+            ;;
+    esac
+fi
+
+# ------------------------------------------------------------------ root -----
+case "$ACTION" in
+    get|status)
+        read_mode
+        ;;
+    apply)
+        [ -n "$MODE" ] || { log "apply needs a mode"; exit 1; }
+        apply_mode "$MODE"
+        ;;
+    cycle)
+        current="$(read_mode)"
+        case "$current" in
+            performance) next=silent ;;
+            silent)      next=ai ;;
+            ai)          next=performance ;;
+            *)           next=performance ;;
+        esac
+        apply_mode "$next"
+        ;;
+    restore)
+        apply_mode "$(read_mode)"
+        ;;
+    *)
+        echo "usage: power-mode get|cycle|apply <performance|silent|ai|balanced>|restore" >&2
+        exit 1
+        ;;
+esac

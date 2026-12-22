@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# после старта каждой графической сессии показывает постоянную подсказку про Super+C
+
+last=""
+while sleep 3; do
+  pid=$(pgrep -xn Hyprland || pgrep -xn i3 || true)
+  [ -n "$pid" ] && [ "$pid" != "$last" ] || continue
+  last=$pid
+  sleep 12
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+  notify-send -u critical -t 0 "KINA live" "SUPER + C to install system" 2>/dev/null
+  sig=$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1)
+  [ -n "$sig" ] && HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl notify 1 600000 "rgb(d35400)" "SUPER + C to install system" >/dev/null 2>&1
+done

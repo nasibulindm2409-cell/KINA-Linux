@@ -1,0 +1,21 @@
+[Unit]
+Description=Quickshell ii
+After=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/qs -c ii
+Restart=on-failure
+RestartSec=3
+# Do not use the KDE platform theme: its KIconEngine/KIconLoader is not
+# thread-safe and crashes quickshell in a worker thread (Segmentation fault).
+Environment=QT_QPA_PLATFORMTHEME=
+Environment=XDG_CURRENT_DESKTOP=Hyprland
+# ii legitimately uses ~800MB, so 1G caused frequent OOM-style kills.
+MemoryMax=2G
+MemoryHigh=1800M
+
+[Install]
+WantedBy=default.target

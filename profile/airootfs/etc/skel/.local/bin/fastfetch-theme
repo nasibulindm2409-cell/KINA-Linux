@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Run fastfetch with the config of the currently active theme.
+# Themes live in ~/.config/themes/<name>_theme; configs in ~/.config/fastfetch/themes/.
+# i3 and Hyprland end4 (endfour) use the KINA ASCII logo; the layout depends on the
+# terminal width (big logo left, small logo left, small logo on top). Aw1ks keeps its own logo.
+
+set -u
+
+
+THEME_CACHE="$HOME/.cache/current_theme"
+DEFAULT_THEME="blue_theme"
+LOGO_BIG="$HOME/.config/fastfetch/kina-ascii.ansi"
+LOGO_SMALL="$HOME/.config/fastfetch/kina-ascii-small.ansi"
+
+THEME="$(cat "$THEME_CACHE" 2>/dev/null)"
+[ -n "$THEME" ] || THEME="$DEFAULT_THEME"
+
+CONFIG="$HOME/.config/fastfetch/themes/$THEME.jsonc"
+
+use_kina=0
+if pgrep -x i3 >/dev/null 2>&1; then
+    use_kina=1
+elif pgrep -x Hyprland >/dev/null 2>&1 && [ "$(cat "$HOME/.config-sets/current" 2>/dev/null)" = endfour ]; then
+    use_kina=1
+fi
+
+
+extra=()
+if [ "$use_kina" = 1 ]; then
+    cols=$(tput cols 2>/dev/null || echo 120)
+    if [ "$cols" -ge 125 ] && [ -f "$LOGO_BIG" ]; then
+        extra=(--file-raw "$LOGO_BIG")
+    elif [ "$cols" -ge 108 ] && [ -f "$LOGO_SMALL" ]; then
+        extra=(--file-raw "$LOGO_SMALL")
+    elif [ -f "$LOGO_SMALL" ]; then
+        extra=(--file-raw "$LOGO_SMALL" --logo-position top --logo-padding 0 --logo-height 12)
+    fi
+fi
+
+if [ -f "$CONFIG" ]; then
+    exec fastfetch --config "$CONFIG" "${extra[@]}" "$@"
+fi
+
+
+# Fallback to the regular fastfetch config
+exec fastfetch "${extra[@]}" "$@"

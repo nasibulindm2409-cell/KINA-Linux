@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# switch-session i3|hypr: переключает между Hyprland и i3 через session-run
+case "$1" in i3|hypr) ;; *) echo "usage: switch-session i3|hypr" >&2; exit 1;; esac
+[ -n "$SESSION_RUN" ] || { echo "запущено не из session-run, переключение невозможно" >&2; exit 1; }
+if [ "$1" = i3 ]; then
+  echo i3 > "$HOME/.cache/next-session"
+else
+  echo "hypr:$(cat "$HOME/.config-sets/current" 2>/dev/null)" > "$HOME/.cache/next-session"
+fi
+if [ -n "$WAYLAND_DISPLAY" ]; then hyprctl dispatch exit; else i3-msg exit; fi

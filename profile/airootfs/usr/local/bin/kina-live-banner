@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# табличка перед стартом live (ASCII, чтобы работало на голой консоли)
+W=46
+line() { printf '  +%s+\n' "$(printf '%*s' "$W" '' | tr ' ' '-')"; }
+row()  { local t="$1" pad=$(( (W - ${#1}) / 2 )); printf '  |%*s%s%*s|\n' "$pad" "" "$t" $(( W - pad - ${#1} )) ""; }
+clear
+echo; echo; echo
+line; row ""; row "KINA live"; row ""; row "SUPER + C to install system"; row ""; line
+echo; echo "  Press Enter to start (auto-start in 15 s)"
+read -r -s -t 15 _ </dev/tty || true

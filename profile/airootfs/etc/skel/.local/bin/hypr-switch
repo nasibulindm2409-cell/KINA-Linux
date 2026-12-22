@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/hypr-switch.lock"
+flock -n 9 || { echo "hypr-switch уже выполняется"; exit 0; }
+SETS="$HOME/.config-sets"
+DIRS="hypr illogical-impulse quickshell matugen kde-material-you-colors Kvantum"
+cur=$(cat "$SETS/current")
+if [ -n "$1" ]; then target="$1"; elif [ "$cur" = aw1ks ]; then target=endfour; else target=aw1ks; fi
+[ -d "$SETS/$target" ] || { echo "нет набора: $target"; exit 1; }
+for d in $DIRS; do [ -L "$HOME/.config/$d" ] || { echo "$d не симлинк, отмена"; exit 1; }; done
+pkill -x waybar
+
+systemctl --user stop quickshell.service
+for d in $DIRS; do ln -sfn "$SETS/$target/$d" "$HOME/.config/$d"; done
+echo "$target" > "$SETS/current"
+hyprctl reload
+sleep 2
+pkill -x waybar
+pkill -x hypridle
+sleep 0.5
+# quickshell (панель и обои) нужен обоим наборам
+systemctl --user reset-failed quickshell.service
+systemctl --user restart quickshell.service
+setsid -f hypridle >/dev/null 2>&1 9>&-
+echo "теперь: $target"

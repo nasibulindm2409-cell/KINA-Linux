@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# запускатель сессий на tty1: Hyprland (с выбранным набором конфигов) или i3
+export SESSION_RUN=1
+SETS="$HOME/.config-sets"
+DIRS="hypr illogical-impulse quickshell matugen kde-material-you-colors Kvantum"
+state="$HOME/.cache/next-session"
+mkdir -p "$HOME/.cache"
+rm -f "$state"
+
+use_set() {
+  t="$1"
+  [ -n "$t" ] || return 1
+  for d in $DIRS; do
+    [ -e "$SETS/$t/$d" ] || { echo "session-run: набор '$t' неполный, пропускаю" >&2; return 1; }
+    [ -L "$HOME/.config/$d" ] || { echo "session-run: $d не симлинк, пропускаю" >&2; return 1; }
+  done
+  for d in $DIRS; do ln -sfn "$SETS/$t/$d" "$HOME/.config/$d"; done
+  echo "$t" > "$SETS/current"
+}
+
+next=""
+while true; do
+  case "$next" in
+    i3)
+      t0=$(date +%s)
+      startx
+      if [ $(( $(date +%s) - t0 )) -lt 5 ] && [ ! -f "$state" ]; then
+        echo "session-run: i3 не запустился, возвращаюсь в Hyprland" >&2
+
+        sleep 2
+        next="hypr:keep"
+        continue
+      fi
+      ;;
+    hypr:*)
+      use_set "${next#hypr:}"
+      start-hyprland
+      ;;
+    *)
+      start-hyprland
+      ;;
+  esac
+  [ -f "$state" ] || break
+  next=$(cat "$state")
+  rm -f "$state"
+done

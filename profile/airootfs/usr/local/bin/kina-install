@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+
+# kina-install: запуск установщика Calamares из live-сессии (Super+C)
+notify() { notify-send -u critical "$1" "$2" 2>/dev/null; echo "$1: $2" >&2; }
+[ -d /run/archiso ] || { notify "KINA" "The installer is available only in the live session"; exit 0; }
+pgrep -x calamares >/dev/null && exit 0
+LOG="$HOME/kina-calamares.log"
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"; export XDG_RUNTIME_DIR
+: > "$LOG"
+platforms=()
+[ -n "${WAYLAND_DISPLAY:-}" ] && platforms+=(wayland)
+[ -n "${DISPLAY:-}" ] && platforms+=(xcb)
+[ ${#platforms[@]} -gt 0 ] || platforms=(wayland xcb)
+for p in "${platforms[@]}"; do
+  echo "=== $(date +%T) calamares, QT_QPA_PLATFORM=$p" >>"$LOG"
+  t0=$(date +%s)
+  sudo -E env -u QT_QPA_PLATFORMTHEME -u QT_STYLE_OVERRIDE -u QT_QUICK_CONTROLS_STYLE \
+      QT_QPA_PLATFORM="$p" calamares -d >>"$LOG" 2>&1
+
+  rc=$?
+  [ "$rc" -eq 0 ] && exit 0
+  [ $(( $(date +%s) - t0 )) -ge 10 ] && break   # упал в работе, а не на старте: повтор не нужен
+done
+sudo cat /root/.cache/Calamares/Calamares/Calamares.log > "$HOME/kina-calamares-session.log" 2>/dev/null
+notify "KINA installer failed" "$(tail -n 6 "$LOG" | cut -c1-120)"$'\n'"Log: $LOG"
+exit 1
