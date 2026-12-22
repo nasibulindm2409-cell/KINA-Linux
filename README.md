@@ -5,7 +5,7 @@ KINA (KINA Is Not Arch) is an Arch-based GNU/Linux distribution with two Hyprlan
 ## Profiles
 - Hyprland end4 (Illogical Impulse)
 - Hyprland Aw1ks (Lua config)
-- i3
+- i3 (Keyitdev config)
 
 ## Repository layout
 - `profile/` - archiso profile
@@ -19,6 +19,8 @@ Before building, change the `/home/dmitriy/kina-work` paths in `profile/pacman.c
 ## Credits
 - Illogical Impulse by end-4: https://github.com/end-4/dots-hyprland
 - Hyprland Aw1ks config by Aw1ks, TikTok: https://www.tiktok.com/@m1kari1
+- i3, polybar and rofi configs by Keyitdev (GPL-3.0): https://github.com/Keyitdev/dotfiles
+- rofi themes originally by Aditya Shakya: https://github.com/adi1090x
 - Other bundled dotfiles and wallpapers belong to their respective authors.
 
 ## Packages expected in kina-local
