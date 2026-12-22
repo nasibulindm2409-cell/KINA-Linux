@@ -200,7 +200,6 @@ hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(browser))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("~/.local/bin/bluetooth-menu"))
 
 hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("bash ~/.local/bin/clipboard.sh"))
-hl.bind(mainMod .. " + C", hl.dsp.exec_cmd("kitty -1 nvim"))
 hl.bind(mainMod .. " + U", hl.dsp.exec_cmd("chromium"))
 hl.bind(mainMod .. " + Y", hl.dsp.exec_cmd("Telegram"))
 hl.bind(mainMod .. " + I", hl.dsp.exec_cmd("systemsettings"))
